@@ -10,6 +10,8 @@ The output is unsigned. **Sign and install it locally with [Sideloadly](https://
 2. Open **Actions > Patch uploaded tvOS IPA > Run workflow**, leave `url` selected and paste the link into the next field. Release tag and filename fields are ignored in URL mode.
 3. Click **Download Infuse_patched_unsigned.ipa** in the run summary while signed into GitHub.
 
+Linux checks the IPA before requesting a Mac. URL inputs are staged in a temporary draft release accessible to collaborators with push access. Cleanup removes it after packaging. If a run is interrupted, check Releases for leftover `ipa-temp-` drafts.
+
 The URL must return the actual file without login, cookies, a password form, an HTML preview, or a confirmation page. Redirects to other public HTTPS addresses are supported. Dropbox share links convert automatically. Download links that expire must remain valid until the job downloads the file. Inputs are capped at 2 GiB.
 
 For a private or signed download URL, add a repository Actions secret named **`IPA_DOWNLOAD_URL`**, select `url`, and leave `ipa_url` empty. The downloader masks the URL in logs, but manually entered workflow inputs are still stored in GitHub's run metadata. No GitHub authorization header is sent to the file-sharing service.

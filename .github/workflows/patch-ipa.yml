@@ -33,16 +33,15 @@ permissions:
   contents: read
 
 jobs:
-  patch:
-    runs-on: macos-15
-    timeout-minutes: 40
-    # Write access permits reading private draft assets and saving the output
-    # as a draft release with a direct .ipa download (no artifact ZIP wrapper).
+  input:
+    name: Verify the download and Apple TV platform
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
-    defaults:
-      run:
-        shell: bash
+    outputs:
+      digest: ${{ steps.stage.outputs.digest }}
+      tag: ${{ steps.stage.outputs.tag }}
     steps:
       - name: Check out patcher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,6 +58,44 @@ jobs:
         run: python3 scripts/download_ipa.py "$RUNNER_TEMP/input.ipa"
       - name: Check Apple TV compatibility
         run: python3 scripts/ipa.py --ipa "$RUNNER_TEMP/input.ipa" --check-platform
+      - name: Pin verified input for the Mac
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.ipa_source }}
+        run: |
+          echo "digest=$(sha256sum "$RUNNER_TEMP/input.ipa" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          if [[ "$SOURCE" == url ]]; then
+            tag="ipa-temp-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            gh release create "$tag" "$RUNNER_TEMP/input.ipa" --draft --target "$GITHUB_SHA" \
+              --title "Temporary input for $GITHUB_RUN_ID" --notes "Keep as draft. Automatically removed after packaging."
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  patch:
+    needs: input
+    runs-on: macos-26
+    timeout-minutes: 40
+    # Write access permits reading private draft assets and saving the output
+    # as a draft release with a direct .ipa download (no artifact ZIP wrapper).
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out patcher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch verified IPA from draft or release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_SOURCE: release
+          IPA_RELEASE: ${{ needs.input.outputs.tag || inputs.release_tag }}
+          IPA_ASSET: ${{ needs.input.outputs.tag && 'input.ipa' || inputs.ipa_asset }}
+          IPA_SHA256: ${{ needs.input.outputs.digest }}
+        run: python3 scripts/download_ipa.py "$RUNNER_TEMP/input.ipa"
       - name: Build arm64 tvOS framework and insertion tool
         run: bash scripts/build.sh
       - name: Validate, inject, and package IPA
@@ -96,3 +133,19 @@ jobs:
             printf '[Open draft release and checksum](%s)\n\n' "$release_url"
             cat dist/summary.md
           } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    needs: [input, patch]
+    if: always() && needs.input.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove temporary input draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.input.outputs.tag }}
+        run: |
+          [[ "$TAG" == "ipa-temp-$GITHUB_RUN_ID-"* ]]
+          [[ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes
