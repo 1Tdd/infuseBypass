@@ -168,6 +168,21 @@ class IPATests(unittest.TestCase):
                 ipa.remove_unused_loads(executable, {old_load})
         self.assertEqual(executable.read_bytes(), original)
 
+    def test_placeholder_requires_exact_path_and_version(self):
+        app, _, _, _ = self.inspect()
+        path = app / "Frameworks/FirebaseAnalytics.framework/FirebaseAnalytics"
+        path.parent.mkdir(parents=True)
+        data = bytearray(binary(filetype=6))
+        struct.pack_into("<I", data, 44, 100 << 16)
+        path.write_bytes(data)
+        ipa.inspect_app(self.root / "extracted", allow_legacy_cleanup=True)
+        with self.assertRaisesRegex(ipa.InvalidIPA, "newer OS"):
+            ipa.inspect_app(self.root / "extracted")
+        struct.pack_into("<I", data, 44, 19 << 16)
+        path.write_bytes(data)
+        with self.assertRaisesRegex(ipa.InvalidIPA, "newer OS"):
+            ipa.inspect_app(self.root / "extracted", allow_legacy_cleanup=True)
+
     def test_middle_injection_is_not_removed(self):
         executable = self.root / "Player"
         old_load = "@rpath/InfusePlus.dylib"

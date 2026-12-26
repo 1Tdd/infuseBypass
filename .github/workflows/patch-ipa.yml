@@ -54,7 +54,7 @@ jobs:
           IPA_SOURCE: ${{ inputs.ipa_source }}
           IPA_RELEASE: ${{ inputs.release_tag }}
           IPA_ASSET: ${{ inputs.ipa_asset }}
-          IPA_URL: ${{ inputs.ipa_url || secrets.IPA_DOWNLOAD_URL }}
+          IPA_URL: ${{ secrets.IPA_DOWNLOAD_URL }}
           IPA_SHA256: ${{ inputs.ipa_sha256 }}
         run: python3 scripts/download_ipa.py "$RUNNER_TEMP/input.ipa"
       - name: Build arm64 tvOS framework and insertion tool

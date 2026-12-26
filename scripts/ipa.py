@@ -147,6 +147,14 @@ def extract(ipa, destination):
                 target.chmod(mode or 0o644)
 
 
+def analytics_placeholder(app, path, parsed):
+    name = path.name
+    return (name in ("FirebaseAnalytics", "GoogleAppMeasurement")
+            and path == app / "Frameworks" / (name + ".framework") / name
+            and len(parsed) == 1 and parsed[0]["filetype"] == 6
+            and parsed[0]["platform"] == 3 and parsed[0]["minimum_os"] == (100, 0, 0))
+
+
 def inspect_app(root, patched=False, allow_legacy_cleanup=False):
     payload = root / "Payload"
     require(payload.is_dir(), "Missing Payload directory")
@@ -159,7 +167,7 @@ def inspect_app(root, patched=False, allow_legacy_cleanup=False):
     require(info.get("CFBundlePackageType") == "APPL", "Bundle is not an application")
     require(info.get("CFBundleIdentifier") == "com.firecore.infuse", "Expected Infuse (com.firecore.infuse)")
     require(info.get("CFBundleSupportedPlatforms") == ["AppleTVOS"]
-            and 3 in info.get("UIDeviceFamily", []), "Upload a tvOS device IPA, not iOS or a simulator app")
+            and 3 in info.get("UIDeviceFamily", []), "Expected a tvOS device IPA (AppleTVOS, family 3). Check that the download is the Apple TV build")
     minimum = version(info.get("MinimumOSVersion"))
     require(minimum >= (13, 0, 0), "This workflow supports tvOS 13.0 or newer")
     executable = info.get("CFBundleExecutable", "")
@@ -190,7 +198,8 @@ def inspect_app(root, patched=False, allow_legacy_cleanup=False):
         require(device and all(s["platform"] in allowed_platforms for s in device),
                 f"Not an arm64 tvOS binary: {path.relative_to(root)} "
                 f"(CPU/subtype/platform: {[(s['cpu'], s['subtype'], s['platform']) for s in parsed]})")
-        require(legacy or all(s["minimum_os"] is None or s["minimum_os"] <= minimum for s in device),
+        placeholder = allow_legacy_cleanup and analytics_placeholder(app, path, parsed)
+        require(legacy or placeholder or all(s["minimum_os"] is None or s["minimum_os"] <= minimum for s in device),
                 f"Embedded binary requires a newer OS than MinimumOSVersion: {path.relative_to(root)}")
         binaries.append(path)
     if patched:
@@ -328,6 +337,19 @@ def patch(args):
         thin.replace(binary)
     _, _, _, binaries = inspect_app(args.work, allow_legacy_cleanup=True)
     removed_injections = clean_legacy_injections(app, binary, binaries)
+    removed_placeholders = []
+    for path in binaries:
+        if path.name not in ("FirebaseAnalytics", "GoogleAppMeasurement") or not path.is_file():
+            continue
+        if not analytics_placeholder(app, path, macho(path.read_bytes())):
+            continue
+        for other in binaries:
+            if other != path and other.is_file():
+                require(not any(PurePosixPath(load).name == path.name
+                                for arch in macho(other.read_bytes()) for load in arch["loads"]),
+                        f"{other.name} links to {path.name} requiring tvOS 100.0. Supply a compatible IPA.")
+        shutil.rmtree(path.parent)
+        removed_placeholders.append(path.name)
     # The temporary exception applies only during cleanup. The delivered IPA
     # still has to pass the strict platform check for every remaining binary.
     _, _, _, binaries = inspect_app(args.work)
@@ -358,6 +380,7 @@ def patch(args):
               "output_sha256": sha256(args.output),
               "extensions_removed": not args.keep_extensions, "signing": "unsigned; re-sign locally before installation",
               "removed_previous_injections": removed_injections,
+              "removed_unlinked_placeholders": removed_placeholders,
               "framework_load": LOAD_PATH, "verification": "ZIP CRC + re-extracted tvOS Mach-O validation"}
     args.output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     args.output.with_suffix(".sha256").write_text(report["output_sha256"] + "  " + args.output.name + "\n")

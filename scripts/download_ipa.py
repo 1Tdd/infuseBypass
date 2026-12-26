@@ -88,6 +88,10 @@ def download(output):
             expected = release_hash
     elif source == "url":
         url = os.environ.get("IPA_URL", "").strip()
+        # Read manual links from the event so the runner cannot print them in step env.
+        if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            url = event["inputs"].get("ipa_url", "").strip() or url
         url = normalize_url(url)
         if os.environ.get("GITHUB_ACTIONS") == "true" and url:
             # Mask signed links before anything could print them.
