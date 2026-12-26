@@ -128,6 +128,19 @@ class IPATests(unittest.TestCase):
         self.assertIn("dl=1", normalized)
         self.assertNotIn("dl=0", normalized)
 
+    @mock.patch.object(download_ipa, "check_url")
+    def test_dropbox_preview_retries_direct_host(self, check):
+        opener = mock.Mock()
+        preview = mock.Mock(headers={"Content-Type": "text/html"})
+        file = mock.Mock(headers={"Content-Type": "application/octet-stream"})
+        opener.open.side_effect = [preview, file]
+        url = "https://www.dropbox.com/scl/fi/example/file.ipa?rlkey=test&dl=1"
+        self.assertIs(download_ipa.open_download(opener, url), file)
+        preview.close.assert_called_once()
+        direct = url.replace("www.dropbox.com", "dl.dropboxusercontent.com")
+        check.assert_called_with(direct)
+        self.assertEqual(opener.open.call_args.args[0].full_url, direct)
+
     def test_private_url_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "public Internet"):
             download_ipa.check_url("https://127.0.0.1/app.ipa")

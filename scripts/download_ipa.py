@@ -30,6 +30,22 @@ def normalize_url(url):
     return url
 
 
+def open_download(opener, url):
+    parsed = urllib.parse.urlsplit(url)
+    candidates = [url]
+    if parsed.hostname in ("www.dropbox.com", "dropbox.com"):
+        candidates.append(parsed._replace(netloc="dl.dropboxusercontent.com").geturl())
+    for candidate in candidates:
+        check_url(candidate)
+        request = urllib.request.Request(candidate, headers={"User-Agent": "tvOS-IPA-workflow"})
+        response = opener.open(request, timeout=60)
+        if "text/html" not in response.headers.get("Content-Type", "").lower():
+            return response
+        response.close()
+    raise ValueError("The link returned HTML. Check that sharing is enabled and the link still works, "
+                     "or upload the IPA to a draft release and select release.")
+
+
 def check_url(url):
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
@@ -99,12 +115,9 @@ def download(output):
             # Mask signed links before anything could print them.
             escaped = url.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print("::add-mask::" + escaped, flush=True)
-        check_url(url)
         opener = urllib.request.build_opener(HTTPSRedirect())
         started = time.monotonic()
-        with opener.open(urllib.request.Request(url, headers={"User-Agent": "tvOS-IPA-workflow"}), timeout=60) as response:
-            if "text/html" in response.headers.get("Content-Type", "").lower():
-                raise ValueError("Link returns a web page. Provide the direct IPA download link")
+        with open_download(opener, url) as response:
             length = response.headers.get("Content-Length")
             if length and int(length) > MAX_BYTES:
                 raise ValueError("IPA must be at most 2 GiB")

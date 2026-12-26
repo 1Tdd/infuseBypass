@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   patch:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 40
     # Write access permits reading private draft assets and saving the output
     # as a draft release with a direct .ipa download (no artifact ZIP wrapper).
