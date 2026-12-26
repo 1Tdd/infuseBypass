@@ -147,6 +147,25 @@ def extract(ipa, destination):
                 target.chmod(mode or 0o644)
 
 
+def check_platform(info):
+    require(info.get("CFBundlePackageType") == "APPL", "Bundle is not an application")
+    require(info.get("CFBundleIdentifier") == "com.firecore.infuse", "Expected Infuse (com.firecore.infuse)")
+    require(info.get("CFBundleSupportedPlatforms") == ["AppleTVOS"]
+            and 3 in info.get("UIDeviceFamily", []), "This IPA does not target Apple TV. Choose the tvOS build (AppleTVOS, device family 3).")
+    minimum = version(info.get("MinimumOSVersion"))
+    require(minimum >= (13, 0, 0), "This workflow supports tvOS 13.0 or newer")
+    return minimum
+
+
+def preflight(path):
+    with zipfile.ZipFile(path) as archive:
+        candidates = [e for e in archive.infolist()
+                      if re.fullmatch(r"Payload/[^/]+[.]app/Info[.]plist", e.filename)]
+        require(len(candidates) == 1 and candidates[0].file_size <= 4 * 1024**2,
+                "Expected one Apple TV app with a readable Info.plist")
+        check_platform(plistlib.loads(archive.read(candidates[0])))
+
+
 def analytics_placeholder(app, path, parsed):
     name = path.name
     return (name in ("FirebaseAnalytics", "GoogleAppMeasurement")
@@ -164,12 +183,7 @@ def inspect_app(root, patched=False, allow_legacy_cleanup=False):
     require((app / "Info.plist").is_file(), "Missing app Info.plist")
     with (app / "Info.plist").open("rb") as source:
         info = plistlib.load(source)
-    require(info.get("CFBundlePackageType") == "APPL", "Bundle is not an application")
-    require(info.get("CFBundleIdentifier") == "com.firecore.infuse", "Expected Infuse (com.firecore.infuse)")
-    require(info.get("CFBundleSupportedPlatforms") == ["AppleTVOS"]
-            and 3 in info.get("UIDeviceFamily", []), "Expected a tvOS device IPA (AppleTVOS, family 3). Check that the download is the Apple TV build")
-    minimum = version(info.get("MinimumOSVersion"))
-    require(minimum >= (13, 0, 0), "This workflow supports tvOS 13.0 or newer")
+    minimum = check_platform(info)
     executable = info.get("CFBundleExecutable", "")
     require(isinstance(executable, str) and executable not in ("", ".", "..")
             and "/" not in executable and "\\" not in executable, "Invalid CFBundleExecutable")
@@ -385,17 +399,29 @@ def patch(args):
     args.output.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
     args.output.with_suffix(".sha256").write_text(report["output_sha256"] + "  " + args.output.name + "\n")
     print(json.dumps(report, indent=2))
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a") as target:
-            target.write(f"## Patched tvOS IPA\n\nMinimum tvOS: **{info['MinimumOSVersion']}**. "
-                         "Download the IPA from the output draft release, then sign and install it with Sideloadly. "
-                         "The artifact is unsigned and device launch has not been tested.\n")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        release = str(report["version"])
+        if not re.fullmatch(r"[0-9.]+", release):
+            release = "unknown version"
+        count = len(list(app.glob("PlugIns/*.appex")))
+        (args.output.parent / "summary.md").write_text(
+            f"Infuse **{release}** - tvOS **{info['MinimumOSVersion']}+** - arm64 - {count} extensions included\n\n"
+            "Sign the IPA locally with Sideloadly before installation. Package checks passed. "
+            "Launch on an Apple TV has not been tested.\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ipa", type=Path, required=True)
+    if "--check-platform" in sys.argv[1:]:
+        parser.add_argument("--check-platform", action="store_true")
+        args = parser.parse_args()
+        try:
+            preflight(args.ipa)
+        except (ValueError, OSError, zipfile.BadZipFile, plistlib.InvalidFileException) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
+        return 0
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--framework", type=Path, required=True)
     parser.add_argument("--insert-dylib", type=Path, required=True)

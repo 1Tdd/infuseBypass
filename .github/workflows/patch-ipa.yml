@@ -5,29 +5,29 @@ on:
   workflow_dispatch:
     inputs:
       ipa_source:
-        description: Where you uploaded your own decrypted tvOS IPA
+        description: IPA source - leave url selected for Dropbox or HTTPS
         type: choice
-        options: [release, url]
-        default: release
+        options: [url, release]
+        default: url
         required: true
+      ipa_url:
+        description: Paste your tvOS IPA link here (blank uses IPA_DOWNLOAD_URL)
+        type: string
+      keep_extensions:
+        description: Keep Top Shelf extensions if your signer supports them
+        type: boolean
+        default: false
+      ipa_sha256:
+        description: Optional SHA-256 checksum of the original IPA
+        type: string
       release_tag:
-        description: Release source only - tag of the upload draft release
+        description: GitHub release only - input release tag
         type: string
         default: ipa-input
       ipa_asset:
-        description: Release source only - exact uploaded IPA filename
+        description: GitHub release only - exact IPA filename
         type: string
         default: Infuse.ipa
-      ipa_url:
-        description: URL source only - direct HTTPS file download link
-        type: string
-      ipa_sha256:
-        description: Optional expected SHA-256 of your input IPA
-        type: string
-      keep_extensions:
-        description: Keep Top Shelf extensions (requires a signer supporting their profiles and entitlements)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -57,6 +57,8 @@ jobs:
           IPA_URL: ${{ secrets.IPA_DOWNLOAD_URL }}
           IPA_SHA256: ${{ inputs.ipa_sha256 }}
         run: python3 scripts/download_ipa.py "$RUNNER_TEMP/input.ipa"
+      - name: Check Apple TV compatibility
+        run: python3 scripts/ipa.py --ipa "$RUNNER_TEMP/input.ipa" --check-platform
       - name: Build arm64 tvOS framework and insertion tool
         run: bash scripts/build.sh
       - name: Validate, inject, and package IPA
@@ -87,4 +89,10 @@ jobs:
             --title "Patched tvOS IPA - run $GITHUB_RUN_ID" \
             --notes-file "$RUNNER_TEMP/output-notes.md" \
             dist/Infuse_patched_unsigned.ipa dist/Infuse_patched_unsigned.json dist/Infuse_patched_unsigned.sha256)
-          printf '\n[Download the final IPA from the draft release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+          asset_url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "Infuse_patched_unsigned.ipa") | .url')
+          test -n "$asset_url"
+          {
+            printf '## [Download Infuse_patched_unsigned.ipa](%s)\n\n' "$asset_url"
+            printf '[Open draft release and checksum](%s)\n\n' "$release_url"
+            cat dist/summary.md
+          } >> "$GITHUB_STEP_SUMMARY"

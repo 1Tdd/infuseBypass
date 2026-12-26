@@ -92,6 +92,8 @@ def download(output):
         if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
             url = event["inputs"].get("ipa_url", "").strip() or url
+        if not url:
+            raise ValueError("Paste a Dropbox or HTTPS link, configure IPA_DOWNLOAD_URL, or select release.")
         url = normalize_url(url)
         if os.environ.get("GITHUB_ACTIONS") == "true" and url:
             # Mask signed links before anything could print them.

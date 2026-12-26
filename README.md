@@ -4,6 +4,16 @@ Fork of [tylinux/infuseBypass](https://github.com/tylinux/infuseBypass). Supply 
 
 The output is unsigned. **Sign and install it locally with [Sideloadly](https://sideloadly.io/)**; no Apple ID, signing certificate, or provisioning profile is needed in GitHub. A valid signature and provisioning profile for your Apple TV are still required to install. The workflow cannot turn an encrypted App Store download or an iPhone/iPad app into a working tvOS app.
 
+## Upload through a file-sharing service
+
+1. Upload your own decrypted tvOS IPA to a file-sharing service that provides a **direct HTTPS file download link**.
+2. Open **Actions > Patch uploaded tvOS IPA > Run workflow**, leave `url` selected and paste the link into the next field. Release tag and filename fields are ignored in URL mode.
+3. Click **Download Infuse_patched_unsigned.ipa** in the run summary while signed into GitHub.
+
+The URL must return the actual file without login, cookies, a password form, an HTML preview, or a confirmation page. Redirects to other public HTTPS addresses are supported. Dropbox share links convert automatically. Download links that expire must remain valid until the job downloads the file. Inputs are capped at 2 GiB.
+
+For a private or signed download URL, add a repository Actions secret named **`IPA_DOWNLOAD_URL`**, select `url`, and leave `ipa_url` empty. The downloader masks the URL in logs, but manually entered workflow inputs are still stored in GitHub's run metadata. No GitHub authorization header is sent to the file-sharing service.
+
 ## Upload through GitHub
 
 1. In your fork, open **Releases → Draft a new release**. Set the tag to `ipa-input` and upload your own IPA as an asset. **Save draft**. A draft release is already prepared in this fork.
@@ -13,16 +23,6 @@ The output is unsigned. **Sign and install it locally with [Sideloadly](https://
 5. When the run succeeds, open the **output draft release link in the run summary**. Download **`Infuse_patched_unsigned.ipa`** from its assets. This download is an IPA, without an extra artifact ZIP wrapper.
 
 You can update the input draft with another IPA, or use a different draft/release tag. Uploads are never committed to Git. Output releases are separate drafts named `ipa-output-<run ID>-<attempt>`; the action does not replace your input.
-
-## Upload through a file-sharing service
-
-1. Upload your own decrypted tvOS IPA to a file-sharing service that provides a **direct HTTPS file download link**.
-2. Run the same workflow, select `url`, and paste the link into `ipa_url`. Release tag and filename fields are ignored in URL mode.
-3. Download the final `.ipa` directly from the output draft release linked in the summary.
-
-The URL must return the actual file without login, cookies, a password form, an HTML preview, or a confirmation page. Redirects to other public HTTPS addresses are supported. For a Dropbox share link, use the direct-download option (`dl=1`). Download links that expire must remain valid until the job downloads the file. Inputs are capped at 2 GiB.
-
-For a private or signed download URL, add a repository Actions secret named **`IPA_DOWNLOAD_URL`**, select `url`, and leave `ipa_url` empty. The downloader masks the URL in logs, but manually entered workflow inputs are still stored in GitHub's run metadata. No GitHub authorization header is sent to the file-sharing service.
 
 ## Apple TV signing and installation
 
